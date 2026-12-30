@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: If you use qareen, please cite it.
+title: "qareen: relevant and diverse few-shot example selection over text and images"
+authors:
+  - given-names: Zafarullah
+    family-names: Mahmood
+version: 0.2.0
+license: MIT
+repository-code: https://github.com/zaffnet/qareen

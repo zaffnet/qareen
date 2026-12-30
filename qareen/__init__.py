@@ -1,27 +1,6 @@
-from qareen.dataset import DatasetItem, DatasetLoader, HuggingFaceDatasetLoader, LocalDatasetLoader
-from qareen.indexing import ChromaIndexer, EmbeddingModel, SIGLIPEmbeddingModel, VectorStoreIndexer
-from qareen.models import Settings
+"""Few-shot example selection over text and images with maximal marginal relevance."""
 
-__version__ = "0.1.0"
+from qareen.embedder import Embedder
+from qareen.selection import Embeddings, fuse, mmr, select_examples
 
-__all__ = [
-    "ChromaIndexer",
-    "DatasetItem",
-    "DatasetLoader",
-    "EmbeddingModel",
-    "HuggingFaceDatasetLoader",
-    "LocalDatasetLoader",
-    "SIGLIPEmbeddingModel",
-    "Settings",
-    "VectorStoreIndexer",
-    "check_gpu_available",
-]
-
-
-def check_gpu_available() -> bool:
-    try:
-        import torch
-
-        return bool(torch.cuda.is_available())
-    except ImportError:
-        return False
+__all__ = ["Embedder", "Embeddings", "fuse", "mmr", "select_examples"]

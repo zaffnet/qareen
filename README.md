@@ -1,101 +1,99 @@
 # qareen
 
-*A multimodal few-shot companion that balances relevance and diversity for LLM-as-a-Judge workflows.*
+[![CI](https://github.com/zaffnet/qareen/actions/workflows/ci.yml/badge.svg)](https://github.com/zaffnet/qareen/actions/workflows/ci.yml)
 
-[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white&style=flat-square)](https://www.python.org/)
-[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Transformers-FFD21E?logo=huggingface&logoColor=black&style=flat-square)](https://huggingface.co/)
-[![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector%20Store-orange?style=flat-square)](https://www.trychroma.com/)
-[![Pydantic](https://img.shields.io/badge/Pydantic-Validation-E92063?logo=pydantic&logoColor=white&style=flat-square)](https://docs.pydantic.dev/)
+qareen (قرين, "constant companion") selects few-shot examples for multimodal prompts, such as those
+given to an LLM judge. It picks examples that are relevant to the input and different from each
+other, using text and images together.
 
-## Overview
+## Method
 
-**`qareen`** (قرين) means "constant companion"—a guide that subtly shapes decisions. The
-project plays the same role for Large Language Models: it supplies the right few-shot examples
-at the right moment, guiding model judgments for multimodal tasks that mix text and images.
+Each item has a text embedding $t$ and an image embedding $v$ from a CLIP or SigLIP model, both unit
+length. A weight $\alpha$ blends them:
 
-## Why it matters
+$$x_\alpha = \frac{\alpha v + (1 - \alpha) t}{\lVert \alpha v + (1 - \alpha) t \rVert}$$
 
-Few-shot selection significantly influences LLM-as-a-Judge quality. Position bias, redundant
-examples, and modality imbalance can all distort evaluations. `qareen` addresses these pitfalls
-by extending Maximum Marginal Relevance (MMR) to multimodal retrieval with a tunable `alpha`
-parameter that controls text–image weighting.
+Maximal marginal relevance (MMR) [1] then builds the selection $S$ one item at a time, choosing the
+candidate $x$ that maximises
 
-## Key features
+$$\lambda \cos(q, x) - (1 - \lambda) \max_{s \in S} \cos(x, s)$$
 
-- **Multimodal MMR retrieval:** Balance relevance and diversity across text and image signals.
-- **Model flexibility:** Swap between CLIP, SIGLIP, or other Hugging Face embeddings via
-  `transformers` and `sentence-transformers`.
-- **Interactive exploration:** Adjust modality weights live through a Gradio UI to see how
-  examples shift.
-- **GPU-aware runtime:** Detects CUDA availability and guides you to install a compatible
-  PyTorch build when acceleration is possible.
+The text and image embeddings are stored separately, so $\alpha$ and $\lambda$ can change per query
+without re-embedding anything. Search is exact.
 
-## Demo
+## Results
 
-We demonstrate `qareen` on the Shopping Queries Image Dataset (SQID) [Al Ghossein et al. (2024)](#ref4), part of Amazon's ESCI benchmark for product search.
+The experiment selects 5 examples for each of 1,000 held-out products, from a pool of 20,951 products
+in Marqo-GS women's fashion [2]. An example is relevant if it came from the same shopping search as
+the query product. A query has 7.6 relevant products on average, so random selection would score
+about 0.0004.
 
-<!-- [Live Demo URL placeholder] -->
+![Precision against diversity for each alpha, one panel per model](https://raw.githubusercontent.com/zaffnet/qareen/main/experiments/marqo_fashion.png)
 
-## Getting started
+Each curve runs from $\lambda = 1$ (left) to $\lambda = 0$ (right) in steps of 0.1. The table shows
+precision@5 at $\lambda = 1$ with 95% confidence intervals.
 
-### Installation
+| Model | Text only | Image only | Blend, α = 0.5 |
+| --- | --- | --- | --- |
+| [ViT-B-16-SigLIP](https://huggingface.co/timm/ViT-B-16-SigLIP) [3] | 0.201 ± 0.015 | 0.143 ± 0.013 | **0.232 ± 0.016** |
+| [marqo-fashionSigLIP](https://huggingface.co/Marqo/marqo-fashionSigLIP) | 0.208 ± 0.016 | 0.149 ± 0.013 | **0.241 ± 0.016** |
 
-Install the base package from PyPI:
+- Blending beats either modality alone. The gain over text only is 15% for SigLIP and 16% for
+  fashionSigLIP.
+- A light diversity penalty is cheap. At α = 0.5, moving λ from 1 to 0.8 raises diversity by 14% in
+  both models and lowers precision by 3% for SigLIP and 6% for fashionSigLIP.
+- A heavy penalty is not. At α = 0.5, moving λ from 1 to 0.5 cuts precision by about half.
 
-```bash
-pip install qareen
-```
+All 110 settings are in [marqo_fashion.csv](experiments/marqo_fashion.csv).
 
-To set up the full development environment with linting, type-checking, and testing tools:
+### Limitations
 
-**Python 3.13+ Compatibility:** The package supports Python 3.13 and 3.14. Both `sentencepiece` and PyTorch now provide prebuilt cp313 wheels on PyPI. If you encounter rare environment-specific build issues, Python 3.11 or 3.12 remain stable fallback options. CI testing currently targets Python 3.11 and 3.12.
+- The experiment measures selection, not the accuracy of an LLM that uses the selected examples.
+- Relevance labels are incomplete: a suitable product from a different search counts as a miss.
+- Diversity is measured with the same model that makes the selection, so its values are not
+  comparable between models.
+- The results cover one domain and one sixth of the dataset.
 
 ## Usage
 
-> **Note on GPU support:** The `gpu` extra is currently a placeholder and does not install any
-> GPU-specific packages. For GPU support, install a CUDA-enabled PyTorch build from the
-> [official PyTorch installation guide](https://pytorch.org/get-started/locally/) **before**
-> installing `qareen`. The package works with CPU-only PyTorch as well.
-
-**Marqo Fashion Experiment:** Run `./experiments/marqo_fashion/run_experiment.sh` to compare 4 embedding models across 9 alpha values on fashion dataset.
-
-## Configuration
-
-See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for environment variables, logging setup, and telemetry settings.
-
-See [docs/DISTANCE_METRIC.md](docs/DISTANCE_METRIC.md) for details on the cosine distance metric used for similarity search.
-
-## Quick Start
-
-Run the end-to-end example (requires dataset and environment configuration):
-
 ```bash
-# Set required environment variables (or use a .env config file)
-export QAREEN_EMBEDDING_MODELS='["google/siglip-base-patch16-224"]'
-export QAREEN_ALPHA_VALUES='[0.0, 0.5, 1.0]'
-export QAREEN_ENVIRONMENT="dev"
-# ... see docs/CONFIGURATION.md for all required settings
-
-uv run python scripts/build_index.py --dataset-name <data_dir>
+pip install git+https://github.com/zaffnet/qareen
 ```
 
-See [docs/LOCAL_DATA_GUIDE.md](docs/LOCAL_DATA_GUIDE.md) for detailed steps.
+```python
+from PIL import Image
+from qareen import Embedder, select_examples
+
+embedder = Embedder("Marqo/marqo-fashionSigLIP")
+corpus = embedder.embed(
+    texts=["red leather handbag", "blue cotton dress", "black running shoes"],
+    images=[Image.open("bag.jpg"), Image.open("dress.jpg"), None],
+)
+query = embedder.embed(["designer handbag"], [Image.open("query.jpg")])
+
+rows = select_examples(query, corpus, k=2, alpha=0.5, mmr_lambda=0.8)
+```
+
+`rows` holds indices into the corpus, in selection order. `None` marks a missing text or image. Any
+Hugging Face model with OpenCLIP weights works.
+
+## Reproduce
+
+These commands need [uv](https://docs.astral.sh/uv/). The first run downloads about 2 GB of data and
+weights.
+
+```bash
+git clone https://github.com/zaffnet/qareen && cd qareen
+uv run experiments/marqo_fashion.py   # writes the table and the plot
+uv run experiments/app.py             # interactive demo with alpha and lambda sliders
+uv run pytest                         # add -m live to test with real model weights
+```
 
 ## References
 
-1. <a id="ref1"></a>**Zheng, L., et al.** (2024). Judging the Judges: A Systematic Study of Position
-   Bias in LLM-as-a-Judge. *arXiv preprint arXiv:2406.07791*.
-   [https://arxiv.org/abs/2406.07791](https://arxiv.org/abs/2406.07791)
-2. <a id="ref2"></a>**Tang, Y., et al.** (2025). The Few-shot Dilemma: Over-prompting Large Language
-   Models. *arXiv preprint arXiv:2509.13196*.
-   [https://arxiv.org/abs/2509.13196](https://arxiv.org/abs/2509.13196)
-3. <a id="ref3"></a>**Carbonell, J., & Goldstein, J.** (1998). The use of MMR, diversity-based
-   reranking for reordering documents and producing summaries. *Proceedings of SIGIR '98*, 335-336.
-   [https://doi.org/10.1145/290941.291025](https://doi.org/10.1145/290941.291025)
-4. <a id="ref4"></a>**Al Ghossein, M., Chen, C.-W., & Tang, J.** (2024). Shopping Queries Image
-   Dataset (SQID): An Image-Enriched ESCI Dataset for Exploring Multimodal Learning in Product
-   Search. Part of the Shopping Queries Dataset by Amazon.
-   [Paper Link](https://www.amazon.science/publications/shopping-queries-image-dataset-sqid-an-image-enriched-esci-dataset-for-exploring-multimodal-learning-in-product-search)
-5. <a id="ref5"></a>**Zhao, T. Z., et al.** (2021). Calibrate Before Use: Improving Few-Shot
-   Performance of Language Models. *Proceedings of the International Conference on Machine
-   Learning (ICML)*. [https://arxiv.org/abs/2102.09690](https://arxiv.org/abs/2102.09690)
+1. Carbonell and Goldstein (1998). [The use of MMR, diversity-based reranking for reordering
+   documents and producing summaries](https://doi.org/10.1145/290941.291025). SIGIR.
+2. Zhu, Jung and Clark (2024). [Generalized contrastive learning for multi-modal retrieval and
+   ranking](https://arxiv.org/abs/2404.08535).
+3. Zhai, Mustafa, Kolesnikov and Beyer (2023). [Sigmoid loss for language image
+   pre-training](https://arxiv.org/abs/2303.15343).
